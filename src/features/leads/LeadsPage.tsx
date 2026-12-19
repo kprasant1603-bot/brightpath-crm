@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import type { AppRole } from '../auth/authContext'
 import {
   checkLeadDuplicate,
@@ -425,7 +426,9 @@ function LeadRow({
   return (
     <tr>
       <td>
-        <strong>{lead.full_name}</strong>
+        <Link className="lead-detail-link" to={`/leads/${lead.id}`}>
+          <strong>{lead.full_name}</strong>
+        </Link>
         {lead.email && <span className="lead-table-secondary">{lead.email}</span>}
       </td>
       <td>{stageLabels[lead.stage_code as LeadStage] ?? lead.stage_code}</td>

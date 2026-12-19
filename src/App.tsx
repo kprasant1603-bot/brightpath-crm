@@ -17,6 +17,11 @@ const LeadsPage = lazy(() =>
     default: module.LeadsPage,
   })),
 )
+const LeadDetailPage = lazy(() =>
+  import('./features/leads/LeadDetailPage').then((module) => ({
+    default: module.LeadDetailPage,
+  })),
+)
 
 const navigation = [
   {
@@ -482,11 +487,34 @@ function PageView({ pageId }: { pageId: PageId }) {
   )
 }
 
+function LeadDetailRoute() {
+  const { state } = useAuth()
+
+  if (state.status !== 'ready') {
+    return null
+  }
+
+  return (
+    <Suspense
+      fallback={
+        <p className="lead-list-message" role="status">
+          Loading lead details…
+        </p>
+      }
+    >
+      <LeadDetailPage
+        role={state.profile.role as 'admin' | 'manager' | 'counsellor'}
+      />
+    </Suspense>
+  )
+}
+
 function AppLayout() {
   const location = useLocation()
   const { state, signOut } = useAuth()
   const [signOutFailed, setSignOutFailed] = useState(false)
-  const activePage = pageByPath[location.pathname] ?? 'overview'
+  const activePage =
+    location.pathname.startsWith('/leads/') ? 'leads' : pageByPath[location.pathname] ?? 'overview'
   const activeNavigation = navigation.find((item) => item.id === activePage)
 
   if (state.status !== 'ready') {
@@ -563,6 +591,10 @@ function App() {
           <Route element={<AppLayout />}>
             <Route element={<PageView pageId="overview" />} index />
             <Route element={<PageView pageId="leads" />} path="leads" />
+            <Route
+              element={<LeadDetailRoute />}
+              path="leads/:leadId"
+            />
             <Route element={<PageView pageId="followups" />} path="follow-ups" />
             <Route element={<PageView pageId="reports" />} path="reports" />
             <Route element={<PageView pageId="settings" />} path="settings" />
