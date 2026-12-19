@@ -10,6 +10,19 @@ import {
 } from './leadValidation'
 
 export type Lead = Database['public']['Tables']['leads']['Row']
+export type FollowUp = Database['public']['Tables']['follow_ups']['Row']
+export type LeadNote = Database['public']['Tables']['lead_notes']['Row']
+export type Activity = Database['public']['Tables']['activities']['Row']
+export type LeadStatusHistory =
+  Database['public']['Tables']['lead_status_history']['Row']
+export type FollowUpCreateInput = Pick<
+  Database['public']['Tables']['follow_ups']['Insert'],
+  'lead_id' | 'title' | 'details' | 'due_at'
+>
+export type FollowUpUpdateInput = Pick<
+  Database['public']['Tables']['follow_ups']['Update'],
+  'title' | 'details' | 'due_at' | 'status' | 'outcome'
+>
 export type LeadCreateInput = Pick<
   Database['public']['Tables']['leads']['Insert'],
   | 'full_name'
@@ -92,6 +105,150 @@ function requireSupabaseClient() {
     throw new Error('Supabase is not configured.')
   }
   return supabaseClient
+}
+
+export async function fetchLeadDetail(leadId: string): Promise<{
+  lead: Lead | null
+  followUps: FollowUp[]
+  notes: LeadNote[]
+  activities: Activity[]
+  statusHistory: LeadStatusHistory[]
+}> {
+  const client = requireSupabaseClient()
+  const { data: lead, error: leadError } = await client
+    .from('leads')
+    .select('*')
+    .eq('id', leadId)
+    .maybeSingle()
+
+  if (leadError) {
+    throw new Error('Lead details could not be loaded.')
+  }
+  if (!lead) {
+    return {
+      lead: null,
+      followUps: [],
+      notes: [],
+      activities: [],
+      statusHistory: [],
+    }
+  }
+
+  const [followUpsResult, notesResult, activitiesResult, statusHistoryResult] =
+    await Promise.all([
+      client
+        .from('follow_ups')
+        .select('*')
+        .eq('lead_id', leadId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(50),
+      client
+        .from('lead_notes')
+        .select('*')
+        .eq('lead_id', leadId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(50),
+      client
+        .from('activities')
+        .select('*')
+        .eq('lead_id', leadId)
+        .order('occurred_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(50),
+      client
+        .from('lead_status_history')
+        .select('*')
+        .eq('lead_id', leadId)
+        .order('changed_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(50),
+    ])
+
+  if (
+    followUpsResult.error ||
+    notesResult.error ||
+    activitiesResult.error ||
+    statusHistoryResult.error
+  ) {
+    throw new Error('Lead timeline could not be loaded.')
+  }
+
+  return {
+    lead,
+    followUps: followUpsResult.data ?? [],
+    notes: notesResult.data ?? [],
+    activities: activitiesResult.data ?? [],
+    statusHistory: statusHistoryResult.data ?? [],
+  }
+}
+
+export async function createFollowUp(
+  input: FollowUpCreateInput,
+): Promise<FollowUp> {
+  const { data, error } = await requireSupabaseClient()
+    .from('follow_ups')
+    .insert(input)
+    .select('*')
+    .single()
+
+  if (error || !data) {
+    throw new Error('Follow-up could not be created.')
+  }
+  return data
+}
+
+export async function updateFollowUp(
+  id: string,
+  input: FollowUpUpdateInput,
+): Promise<FollowUp> {
+  if (Object.keys(input).length === 0) {
+    throw new Error('No follow-up changes to save.')
+  }
+  const { data, error } = await requireSupabaseClient()
+    .from('follow_ups')
+    .update(input)
+    .eq('id', id)
+    .select('*')
+    .single()
+
+  if (error || !data) {
+    throw new Error('Follow-up could not be updated.')
+  }
+  return data
+}
+
+export async function createLeadNote(
+  leadId: string,
+  body: string,
+): Promise<LeadNote> {
+  const { data, error } = await requireSupabaseClient()
+    .from('lead_notes')
+    .insert({ lead_id: leadId, body })
+    .select('*')
+    .single()
+
+  if (error || !data) {
+    throw new Error('Note could not be added.')
+  }
+  return data
+}
+
+export async function createLeadActivity(
+  leadId: string,
+  summary: string,
+): Promise<Activity> {
+  const { data, error } = await requireSupabaseClient()
+    .from('activities')
+    .insert({ lead_id: leadId, summary })
+    .select('*')
+    .single()
+
+  if (error || !data) {
+    throw new Error('Activity could not be added.')
+  }
+  return data
 }
 
 export async function fetchLeadPage(filters: LeadListFilters): Promise<LeadPage> {

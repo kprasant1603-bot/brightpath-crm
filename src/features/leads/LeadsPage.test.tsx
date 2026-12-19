@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeadsPage } from './LeadsPage'
 
@@ -52,6 +53,14 @@ const fictionalLead = {
   utm_term: null,
 }
 
+function renderLeads(role: 'admin' | 'manager' | 'counsellor') {
+  return render(
+    <MemoryRouter>
+      <LeadsPage role={role} />
+    </MemoryRouter>,
+  )
+}
+
 describe('LeadsPage role-specific filters and controls', () => {
   beforeEach(() => {
     serviceMocks.fetchLeadLookups.mockReset()
@@ -81,7 +90,7 @@ describe('LeadsPage role-specific filters and controls', () => {
   })
 
   it('does not show assignee or archive controls to counsellors', async () => {
-    render(<LeadsPage role="counsellor" />)
+    renderLeads('counsellor')
 
     expect(await screen.findByText('Fictional Test Lead')).toBeInTheDocument()
     expect(screen.queryByLabelText('Assigned counsellor')).not.toBeInTheDocument()
@@ -92,7 +101,7 @@ describe('LeadsPage role-specific filters and controls', () => {
   it.each(['manager', 'admin'] as const)(
     'shows team filters and archive control to %s',
     async (role) => {
-      render(<LeadsPage role={role} />)
+      renderLeads(role)
 
       expect(await screen.findByLabelText('Assigned counsellor')).toBeInTheDocument()
       expect(screen.getByLabelText('Include archived')).toBeInTheDocument()
@@ -102,7 +111,7 @@ describe('LeadsPage role-specific filters and controls', () => {
 
   it('only checks duplicates after the create form is submitted', async () => {
     const user = userEvent.setup()
-    render(<LeadsPage role="counsellor" />)
+    renderLeads('counsellor')
     await user.click(await screen.findByRole('button', { name: 'Create lead' }))
     await user.type(screen.getByLabelText('Full name'), 'Another Fictional Lead')
     await user.type(screen.getByLabelText(/^Phone/), '9876543211')
@@ -126,7 +135,7 @@ describe('LeadsPage role-specific filters and controls', () => {
       hasMatch: true,
       ownerName: null,
     })
-    render(<LeadsPage role="counsellor" />)
+    renderLeads('counsellor')
     await user.click(await screen.findByRole('button', { name: 'Create lead' }))
     await user.type(screen.getByLabelText('Full name'), 'Another Fictional Lead')
     await user.type(screen.getByLabelText(/^Phone/), '9876543211')
@@ -140,7 +149,7 @@ describe('LeadsPage role-specific filters and controls', () => {
 
   it('does not offer protected ownership fields in the edit form', async () => {
     const user = userEvent.setup()
-    render(<LeadsPage role="manager" />)
+    renderLeads('manager')
     await user.click(await screen.findByRole('button', { name: 'Edit' }))
 
     const form = screen.getByRole('heading', { name: 'Edit lead' }).closest('section')

@@ -30,6 +30,10 @@ vi.mock('./features/leads/LeadsPage', () => ({
   LeadsPage: () => <h2>Fictional lead management test view</h2>,
 }))
 
+vi.mock('./features/leads/LeadDetailPage', () => ({
+  LeadDetailPage: () => <h2>Fictional lead detail test view</h2>,
+}))
+
 function renderApp(initialPath = '/') {
   return render(
     <MemoryRouter initialEntries={[initialPath]}>
@@ -109,6 +113,21 @@ describe('application routes', () => {
       within(
         screen.getByRole('navigation', { name: 'Main menu' }),
       ).getByRole('link', { name: 'Follow-ups' }),
+    ).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('renders the lead detail route and keeps Leads navigation active', async () => {
+    renderApp('/leads/fictional-lead-id')
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Fictional lead detail test view',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      within(
+        screen.getByRole('navigation', { name: 'Main menu' }),
+      ).getByRole('link', { name: 'Leads' }),
     ).toHaveAttribute('aria-current', 'page')
   })
 

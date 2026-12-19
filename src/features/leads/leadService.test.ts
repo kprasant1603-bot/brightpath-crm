@@ -14,6 +14,8 @@ const queryMocks = vi.hoisted(() => ({
   or: vi.fn(),
   eq: vi.fn(),
   range: vi.fn(),
+  limit: vi.fn(),
+  maybeSingle: vi.fn(),
 }))
 
 vi.mock('../../lib/supabase', () => ({
@@ -45,6 +47,8 @@ describe('fetchLeadPage', () => {
       or: queryMocks.or,
       eq: queryMocks.eq,
       range: queryMocks.range,
+      limit: queryMocks.limit,
+      maybeSingle: queryMocks.maybeSingle,
     }
     queryMocks.from.mockReturnValue(query)
     queryMocks.select.mockReturnValue(query)
@@ -53,6 +57,54 @@ describe('fetchLeadPage', () => {
     queryMocks.or.mockReturnValue(query)
     queryMocks.eq.mockReturnValue(query)
     queryMocks.range.mockResolvedValue({ data: [], count: 0, error: null })
+    queryMocks.limit.mockResolvedValue({ data: [], error: null })
+    queryMocks.maybeSingle.mockResolvedValue({ data: null, error: null })
+  })
+
+  describe('fetchLeadDetail', () => {
+    beforeEach(() => {
+      queryMocks.from.mockClear()
+      queryMocks.select.mockClear()
+      queryMocks.order.mockClear()
+      queryMocks.is.mockClear()
+      queryMocks.or.mockClear()
+      queryMocks.eq.mockClear()
+      queryMocks.limit.mockClear()
+      queryMocks.maybeSingle.mockReset()
+      queryMocks.maybeSingle.mockResolvedValue({
+        data: { id: 'fictional-lead-id' },
+        error: null,
+      })
+      queryMocks.limit.mockResolvedValue({ data: [], error: null })
+    })
+
+    it('loads the latest 50 rows per type with stable time-and-id ordering', async () => {
+      const { fetchLeadDetail } = await import('./leadService')
+      await fetchLeadDetail('fictional-lead-id')
+
+      expect(queryMocks.from.mock.calls.map(([table]) => table)).toEqual([
+        'leads',
+        'follow_ups',
+        'lead_notes',
+        'activities',
+        'lead_status_history',
+      ])
+      expect(queryMocks.limit).toHaveBeenCalledTimes(4)
+      expect(queryMocks.limit).toHaveBeenNthCalledWith(1, 50)
+      expect(queryMocks.limit).toHaveBeenNthCalledWith(2, 50)
+      expect(queryMocks.limit).toHaveBeenNthCalledWith(3, 50)
+      expect(queryMocks.limit).toHaveBeenNthCalledWith(4, 50)
+      expect(queryMocks.order.mock.calls).toEqual([
+        ['created_at', { ascending: false }],
+        ['id', { ascending: false }],
+        ['created_at', { ascending: false }],
+        ['id', { ascending: false }],
+        ['occurred_at', { ascending: false }],
+        ['id', { ascending: false }],
+        ['changed_at', { ascending: false }],
+        ['id', { ascending: false }],
+      ])
+    })
   })
 
   it('uses server-side range with page size 25 by default', async () => {
