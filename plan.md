@@ -29,8 +29,14 @@ The MVP is a focused CRM for a fictional coaching institute. Use fictional recor
 - Phase 5 manual testing on the development project (user-confirmed): counsellor and manager lead visibility (counsellor sees only own leads), search, filters, create, duplicate warning, edit, Lost reason, pagination, and refresh. Admin Leads page load and correct controls were verified. On the Vercel preview, manager sign-in and Source/Course filtering were verified.
 - Fictional seed leads, 60 bulk leads, and lookup rows (4 courses, 5 sources) were added in the development database only.
 - Phase 5 NOT RUN: admin duplicate warning/edit/archive; archive/restore for any role; counsellor and admin on the preview; Kanban; duplicate linking; assignment UI; CSV import/export.
+- Phase 5 carry-over checks now PASS on the development project and preview (user-confirmed): manager/admin archive, Include archived, and restore; counsellor has no archive controls and cannot see an archived lead; admin duplicate warning is existence-only with no owner name; counsellor on the Vercel preview sees only own leads, has no archive button or assignee filter, and `/leads` refresh works.
+- Phase 6 was merged to `main` via PR #7. It adds lead detail, the timeline, follow-ups, notes, and activities. Manual counsellor, manager, and admin testing on the development project PASS: open from the lead list, direct URL, add note, add activity, no edit/delete controls for notes or activities, create/complete/cancel follow-ups with an outcome required on completion in the screen, stage-change timeline entries, and refresh.
+- Phase 6 reschedule-count verification PASS: 0 initially, unchanged after a title-only edit, and 1 after a due-date change.
+- Phase 6 manual archive/role checks PASS: managers and admins can add child records on archived leads; counsellors opening an archived or foreign lead see "This lead is unavailable or you do not have access".
+- Phase 6 limits: the database does not enforce a completion outcome; no reschedule history is kept, only a count; notes and activities are insert-only; agenda, reminders, and typed interaction logging are not implemented.
+- Phase-numbering note: `plan.md` lists follow-ups as Phase 8, but the work was implemented on branch `phase-6-followups` and merged as Phase 6.
 - Known Phase 5 polish item: the duplicate "RELATIONSHIPS" heading on the Leads page is still present.
-- Not tested: follow-up data features, admin invitation or role-management UI, a separate production Supabase project, and email-based flows. Do not infer other passing results.
+- Not tested: admin invitation or role-management UI, a separate production Supabase project, and email-based flows. Do not infer other passing results.
 - Known residual risks: staff probing for known duplicate phone/email values is accepted; the `rls_auto_enable` Security Advisor warning remains to be reviewed before production; free-tier Supabase projects may pause after inactivity.
 
 Recheck `git status --short` before every phase. Do not read, print, or paste `.env` or other secrets; if needed, inspect only presence and required variable names.
