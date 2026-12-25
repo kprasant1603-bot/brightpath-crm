@@ -9,11 +9,15 @@ import {
   makeLeadEditPayload,
   makeLeadPayload,
   LeadServiceError,
+  assignLead,
+  profileLabel,
   setLeadArchived,
   updateLead,
   type Lead,
   type LeadEditInput,
   type LeadLookups,
+  type AssigneeFilter,
+  type LeadListFilters,
 } from './leadService'
 import {
   leadStages,
@@ -413,15 +417,21 @@ function LeadForm({
 function LeadRow({
   lead,
   canManageArchive,
+  canManageAssignment,
   lookups,
   onEdit,
   onArchive,
+  onAssign,
+  isAssigning,
 }: {
   lead: Lead
   canManageArchive: boolean
+  canManageAssignment: boolean
   lookups: LeadLookups
   onEdit: () => void
   onArchive: () => void
+  onAssign: (assigneeId: string) => void
+  isAssigning: boolean
 }) {
   return (
     <tr>
@@ -446,6 +456,33 @@ function LeadRow({
         <button className="lead-text-button" onClick={onEdit} type="button">
           Edit
         </button>
+        {canManageAssignment && !lead.archived_at && (
+          <label className="lead-assignee-control">
+            <span>Assignee</span>
+            <select
+              aria-label={`Assign ${lead.full_name}`}
+              disabled={isAssigning}
+              onChange={(event) => {
+                if (event.target.value) onAssign(event.target.value)
+              }}
+              value=""
+            >
+              <option value="">Choose counsellor</option>
+              {lookups.counsellors
+                .filter((counsellor) => counsellor.is_active)
+                .map((counsellor) => (
+                  <option
+                    disabled={counsellor.id === lead.assigned_to}
+                    key={counsellor.id}
+                    value={counsellor.id}
+                  >
+                    {profileLabel(counsellor.display_name)}
+                    {counsellor.id === lead.assigned_to ? ' (Current)' : ''}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
         {canManageArchive && (
           <button className="lead-text-button" onClick={onArchive} type="button">
             {lead.archived_at ? 'Restore' : 'Archive'}
@@ -465,7 +502,9 @@ export function LeadsPage({ role }: { role: AppRole }) {
   const [stage, setStage] = useState<LeadStage | ''>('')
   const [sourceId, setSourceId] = useState('')
   const [courseId, setCourseId] = useState('')
-  const [assignedTo, setAssignedTo] = useState('')
+  const [assigneeFilter, setAssigneeFilter] = useState<AssigneeFilter>({
+    type: 'all',
+  })
   const [includeArchived, setIncludeArchived] = useState(false)
   const [lookups, setLookups] = useState<LeadLookups>({
     courses: [],
@@ -480,8 +519,9 @@ export function LeadsPage({ role }: { role: AppRole }) {
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [actionError, setActionError] = useState('')
   const [isArchiving, setIsArchiving] = useState<string | null>(null)
+  const [isAssigning, setIsAssigning] = useState<string | null>(null)
 
-  const filters = useMemo(
+  const filters = useMemo<LeadListFilters>(
     () => ({
       page,
       pageSize: selectedPageSize,
@@ -489,10 +529,10 @@ export function LeadsPage({ role }: { role: AppRole }) {
       stage,
       sourceId,
       courseId,
-      assignedTo: canManageTeam ? assignedTo : '',
+      assigneeFilter: canManageTeam ? assigneeFilter : { type: 'all' },
       includeArchived: canManageTeam && includeArchived,
     }),
-    [page, selectedPageSize, search, stage, sourceId, courseId, assignedTo, includeArchived, canManageTeam],
+    [page, selectedPageSize, search, stage, sourceId, courseId, assigneeFilter, includeArchived, canManageTeam],
   )
   const pageCount = Math.max(1, Math.ceil(total / selectedPageSize))
 
@@ -534,6 +574,19 @@ export function LeadsPage({ role }: { role: AppRole }) {
       setIsLoading(false)
     } finally {
       setIsArchiving(null)
+    }
+  }
+
+  async function handleAssign(lead: Lead, assigneeId: string) {
+    setActionError('')
+    setIsAssigning(lead.id)
+    try {
+      await assignLead(lead.id, assigneeId)
+      setRefreshVersion((current) => current + 1)
+    } catch (error) {
+      setActionError(userFacingError(error))
+    } finally {
+      setIsAssigning(null)
     }
   }
 
@@ -651,15 +704,30 @@ export function LeadsPage({ role }: { role: AppRole }) {
               <label>
                 Assigned counsellor
                 <select
-                  onChange={(event) =>
-                    updateFilter(setAssignedTo, event.target.value)
+                  onChange={(event) => {
+                    const value = event.target.value
+                    const next: AssigneeFilter =
+                      value === 'all'
+                        ? { type: 'all' }
+                        : value === 'unassigned'
+                          ? { type: 'unassigned' }
+                          : { type: 'profile', profileId: value }
+                    updateFilter(setAssigneeFilter, next)
+                  }}
+                  value={
+                    assigneeFilter.type === 'all'
+                      ? 'all'
+                      : assigneeFilter.type === 'unassigned'
+                        ? 'unassigned'
+                        : assigneeFilter.profileId
                   }
-                  value={assignedTo}
                 >
-                  <option value="">All counsellors</option>
+                  <option value="all">All counsellors</option>
+                  <option value="unassigned">Unassigned</option>
                   {lookups.counsellors.map((counsellor) => (
                     <option key={counsellor.id} value={counsellor.id}>
-                      {counsellor.display_name || counsellor.id}
+                      {profileLabel(counsellor.display_name)}
+                      {!counsellor.is_active ? ' (Inactive)' : ''}
                     </option>
                   ))}
                 </select>
@@ -726,11 +794,16 @@ export function LeadsPage({ role }: { role: AppRole }) {
                     {rows.map((lead) => (
                       <LeadRow
                         canManageArchive={canManageTeam && !isArchiving}
+                        canManageAssignment={canManageTeam}
                         key={lead.id}
                         lead={lead}
                         lookups={lookups}
                         onArchive={() => void handleArchive(lead)}
                         onEdit={() => setFormLead(lead)}
+                        onAssign={(assigneeId) =>
+                          void handleAssign(lead, assigneeId)
+                        }
+                        isAssigning={isAssigning === lead.id}
                       />
                     ))}
                   </tbody>

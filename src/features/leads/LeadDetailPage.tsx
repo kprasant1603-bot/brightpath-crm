@@ -6,6 +6,9 @@ import {
   createLeadActivity,
   createLeadNote,
   fetchLeadDetail,
+  fetchLeadLookups,
+  assignLead,
+  profileLabel,
   updateFollowUp,
   type FollowUp,
   type FollowUpUpdateInput,
@@ -26,7 +29,12 @@ const stageLabels: Record<string, string> = {
 type TimelineEntry = {
   id: string
   timestamp: string
-  type: 'activity' | 'follow-up' | 'note' | 'stage-change'
+  type:
+    | 'activity'
+    | 'follow-up'
+    | 'note'
+    | 'stage-change'
+    | 'assignment-change'
   label: string
   description: string
 }
@@ -63,10 +71,17 @@ function makeTimeline(
       label: 'Stage change',
       description: `${status.previous_stage_code ? `${stageLabels[status.previous_stage_code] ?? status.previous_stage_code} → ` : ''}${stageLabels[status.new_stage_code] ?? status.new_stage_code}`,
     })),
+    ...detail.assignmentHistory.map((assignment) => ({
+      id: assignment.id,
+      timestamp: assignment.changed_at,
+      type: 'assignment-change' as const,
+      label: 'Assignment change',
+      description: `${assignment.previousAssigneeName} → ${assignment.newAssigneeName}${assignment.changedByName ? ` (by ${assignment.changedByName})` : ''}`,
+    })),
   ].sort(
     (left, right) =>
-      left.timestamp.localeCompare(right.timestamp) ||
-      left.id.localeCompare(right.id),
+      right.timestamp.localeCompare(left.timestamp) ||
+      right.id.localeCompare(left.id),
   )
 }
 
@@ -122,9 +137,13 @@ export function LeadDetailPage({ role }: { role: AppRole }) {
   const [completionOutcome, setCompletionOutcome] = useState('')
   const [error, setError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
+  const [counsellors, setCounsellors] = useState<
+    Awaited<ReturnType<typeof fetchLeadLookups>>['counsellors']
+  >([])
+  const [isAssigning, setIsAssigning] = useState(false)
   const load = useCallback(async () => {
     try {
-      const result = await fetchLeadDetail(leadId)
+      const result = await fetchLeadDetail(leadId, role)
       setDetail(result)
       setLoadedLeadId(leadId)
       setLoadError('')
@@ -134,11 +153,11 @@ export function LeadDetailPage({ role }: { role: AppRole }) {
     } finally {
       setIsLoading(false)
     }
-  }, [leadId])
+  }, [leadId, role])
 
   useEffect(() => {
     let isCurrent = true
-    fetchLeadDetail(leadId)
+    fetchLeadDetail(leadId, role)
       .then((result) => {
         if (isCurrent) {
           setDetail(result)
@@ -160,7 +179,24 @@ export function LeadDetailPage({ role }: { role: AppRole }) {
     return () => {
       isCurrent = false
     }
-  }, [leadId])
+  }, [leadId, role])
+
+  useEffect(() => {
+    if (role !== 'manager' && role !== 'admin') {
+      return
+    }
+    let isCurrent = true
+    void fetchLeadLookups(true)
+      .then((lookups) => {
+        if (isCurrent) setCounsellors(lookups.counsellors)
+      })
+      .catch(() => {
+        if (isCurrent) setCounsellors([])
+      })
+    return () => {
+      isCurrent = false
+    }
+  }, [role])
 
   const timeline = useMemo(
     () => (detail ? makeTimeline(detail) : []),
@@ -217,6 +253,24 @@ export function LeadDetailPage({ role }: { role: AppRole }) {
     }
   }
 
+  async function handleAssign(assigneeId: string) {
+    if (!detail?.lead) return
+    setIsAssigning(true)
+    setError('')
+    try {
+      await assignLead(detail.lead.id, assigneeId)
+      await load()
+    } catch (operationError) {
+      setError(
+        operationError instanceof Error
+          ? operationError.message
+          : 'Lead could not be assigned. Try again.',
+      )
+    } finally {
+      setIsAssigning(false)
+    }
+  }
+
   if (isLoading || loadedLeadId !== leadId) {
     return (
       <p className="lead-list-message" role="status">
@@ -260,6 +314,33 @@ export function LeadDetailPage({ role }: { role: AppRole }) {
           <span>{stageLabels[lead.stage_code] ?? lead.stage_code}</span>
           {lead.archived_at && <span>Archived</span>}
         </div>
+        {(role === 'manager' || role === 'admin') && !lead.archived_at && (
+          <label className="lead-detail-assignee">
+            Assignee
+            <select
+              aria-label="Assign lead"
+              disabled={isAssigning}
+              onChange={(event) => {
+                if (event.target.value) void handleAssign(event.target.value)
+              }}
+              value=""
+            >
+              <option value="">Choose active counsellor</option>
+              {counsellors
+                .filter((counsellor) => counsellor.is_active)
+                .map((counsellor) => (
+                  <option
+                    disabled={counsellor.id === lead.assigned_to}
+                    key={counsellor.id}
+                    value={counsellor.id}
+                  >
+                    {profileLabel(counsellor.display_name)}
+                    {counsellor.id === lead.assigned_to ? ' (Current)' : ''}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
       </div>
 
       <div className="lead-detail-grid">

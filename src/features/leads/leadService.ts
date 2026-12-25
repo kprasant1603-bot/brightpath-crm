@@ -15,6 +15,8 @@ export type LeadNote = Database['public']['Tables']['lead_notes']['Row']
 export type Activity = Database['public']['Tables']['activities']['Row']
 export type LeadStatusHistory =
   Database['public']['Tables']['lead_status_history']['Row']
+export type LeadAssignmentHistory =
+  Database['public']['Tables']['lead_assignment_history']['Row']
 export type FollowUpCreateInput = Pick<
   Database['public']['Tables']['follow_ups']['Insert'],
   'lead_id' | 'title' | 'details' | 'due_at'
@@ -68,9 +70,14 @@ export type LeadListFilters = {
   stage?: LeadStage | ''
   sourceId?: string
   courseId?: string
-  assignedTo?: string
+  assigneeFilter?: AssigneeFilter
   includeArchived?: boolean
 }
+
+export type AssigneeFilter =
+  | { type: 'all' }
+  | { type: 'unassigned' }
+  | { type: 'profile'; profileId: string }
 
 export type LeadPage = {
   rows: Lead[]
@@ -96,8 +103,17 @@ export type LeadLookups = {
   courses: Array<Pick<Database['public']['Tables']['courses']['Row'], 'id' | 'name'>>
   sources: Array<Pick<Database['public']['Tables']['lead_sources']['Row'], 'id' | 'name'>>
   counsellors: Array<
-    Pick<Database['public']['Tables']['profiles']['Row'], 'id' | 'display_name'>
+    Pick<
+      Database['public']['Tables']['profiles']['Row'],
+      'id' | 'display_name' | 'is_active' | 'role'
+    >
   >
+}
+
+export type AssignmentHistoryEntry = LeadAssignmentHistory & {
+  previousAssigneeName: string
+  newAssigneeName: string
+  changedByName: string
 }
 
 function requireSupabaseClient() {
@@ -107,12 +123,21 @@ function requireSupabaseClient() {
   return supabaseClient
 }
 
-export async function fetchLeadDetail(leadId: string): Promise<{
+export function profileLabel(displayName: string | null): string {
+  const name = displayName?.trim()
+  return name ? name : 'Unnamed counsellor'
+}
+
+export async function fetchLeadDetail(
+  leadId: string,
+  role: 'admin' | 'manager' | 'counsellor',
+): Promise<{
   lead: Lead | null
   followUps: FollowUp[]
   notes: LeadNote[]
   activities: Activity[]
   statusHistory: LeadStatusHistory[]
+  assignmentHistory: AssignmentHistoryEntry[]
 }> {
   const client = requireSupabaseClient()
   const { data: lead, error: leadError } = await client
@@ -131,6 +156,7 @@ export async function fetchLeadDetail(leadId: string): Promise<{
       notes: [],
       activities: [],
       statusHistory: [],
+      assignmentHistory: [],
     }
   }
 
@@ -175,12 +201,66 @@ export async function fetchLeadDetail(leadId: string): Promise<{
     throw new Error('Lead timeline could not be loaded.')
   }
 
+  let assignmentHistory: AssignmentHistoryEntry[] = []
+  if (role === 'manager' || role === 'admin') {
+    const { data: historyRows, error: historyError } = await client
+      .from('lead_assignment_history')
+      .select('*')
+      .eq('lead_id', leadId)
+      .order('changed_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(50)
+
+    if (historyError) {
+      throw new Error('Assignment history could not be loaded.')
+    }
+
+    const profileIds = new Set<string>()
+    for (const row of historyRows ?? []) {
+      if (row.previous_assignee_id) profileIds.add(row.previous_assignee_id)
+      if (row.new_assignee_id) profileIds.add(row.new_assignee_id)
+      if (row.changed_by) profileIds.add(row.changed_by)
+    }
+
+    const profilesResult =
+      profileIds.size > 0
+        ? await client
+            .from('profiles')
+            .select('id, display_name')
+            .in('id', [...profileIds])
+        : { data: [], error: null }
+
+    if (profilesResult.error) {
+      throw new Error('Assignment history could not be loaded.')
+    }
+
+    const names = new Map(
+      (profilesResult.data ?? []).map((profile) => [
+        profile.id,
+        profileLabel(profile.display_name),
+      ]),
+    )
+    assignmentHistory = (historyRows ?? []).map((row) => ({
+      ...row,
+      previousAssigneeName: row.previous_assignee_id
+        ? names.get(row.previous_assignee_id) ?? 'Unnamed counsellor'
+        : 'Unassigned',
+      newAssigneeName: row.new_assignee_id
+        ? names.get(row.new_assignee_id) ?? 'Unnamed counsellor'
+        : 'Unassigned',
+      changedByName: row.changed_by
+        ? names.get(row.changed_by) ?? 'Unnamed user'
+        : 'Unknown user',
+    }))
+  }
+
   return {
     lead,
     followUps: followUpsResult.data ?? [],
     notes: notesResult.data ?? [],
     activities: activitiesResult.data ?? [],
     statusHistory: statusHistoryResult.data ?? [],
+    assignmentHistory,
   }
 }
 
@@ -279,8 +359,10 @@ export async function fetchLeadPage(filters: LeadListFilters): Promise<LeadPage>
   if (filters.courseId) {
     query = query.eq('course_id', filters.courseId)
   }
-  if (filters.assignedTo) {
-    query = query.eq('assigned_to', filters.assignedTo)
+  if (filters.assigneeFilter?.type === 'unassigned') {
+    query = query.is('assigned_to', null)
+  } else if (filters.assigneeFilter?.type === 'profile') {
+    query = query.eq('assigned_to', filters.assigneeFilter.profileId)
   }
 
   const { data, error, count } = await query.range(from, to)
@@ -306,9 +388,8 @@ export async function fetchLeadLookups(
     includeCounsellors
       ? client
           .from('profiles')
-          .select('id, display_name')
+          .select('id, display_name, is_active, role')
           .eq('role', 'counsellor')
-          .eq('is_active', true)
           .order('display_name')
       : Promise.resolve({ data: [], error: null }),
   ])
@@ -413,6 +494,19 @@ export async function setLeadArchived(id: string, archived: boolean) {
       archived ? 'Lead could not be archived.' : 'Lead could not be restored.',
       'LEAD_OPERATION_FAILED',
     )
+  }
+}
+
+export async function assignLead(
+  leadId: string,
+  assigneeId: string,
+): Promise<void> {
+  const { error } = await requireSupabaseClient().rpc('assign_lead', {
+    p_lead_id: leadId,
+    p_assignee_id: assigneeId,
+  })
+  if (error) {
+    throw new Error('Lead could not be assigned. Try again.')
   }
 }
 

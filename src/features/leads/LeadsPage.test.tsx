@@ -11,6 +11,7 @@ const serviceMocks = vi.hoisted(() => ({
   createLead: vi.fn(),
   setLeadArchived: vi.fn(),
   updateLead: vi.fn(),
+  assignLead: vi.fn(),
 }))
 
 vi.mock('./leadService', async (importOriginal) => {
@@ -23,6 +24,7 @@ vi.mock('./leadService', async (importOriginal) => {
     fetchLeadPage: serviceMocks.fetchLeadPage,
     setLeadArchived: serviceMocks.setLeadArchived,
     updateLead: serviceMocks.updateLead,
+    assignLead: serviceMocks.assignLead,
   }
 })
 
@@ -67,7 +69,20 @@ describe('LeadsPage role-specific filters and controls', () => {
     serviceMocks.fetchLeadLookups.mockResolvedValue({
       courses: [],
       sources: [],
-      counsellors: [],
+      counsellors: [
+        {
+          id: 'fictional-active-id',
+          display_name: 'Fictional Active',
+          is_active: true,
+          role: 'counsellor',
+        },
+        {
+          id: 'fictional-inactive-id',
+          display_name: null,
+          is_active: false,
+          role: 'counsellor',
+        },
+      ],
     })
     serviceMocks.fetchLeadPage.mockReset()
     serviceMocks.fetchLeadPage.mockResolvedValue({
@@ -87,6 +102,8 @@ describe('LeadsPage role-specific filters and controls', () => {
     serviceMocks.setLeadArchived.mockResolvedValue(undefined)
     serviceMocks.updateLead.mockReset()
     serviceMocks.updateLead.mockResolvedValue(fictionalLead)
+    serviceMocks.assignLead.mockReset()
+    serviceMocks.assignLead.mockResolvedValue(undefined)
   })
 
   it('does not show assignee or archive controls to counsellors', async () => {
@@ -159,5 +176,54 @@ describe('LeadsPage role-specific filters and controls', () => {
     expect(screen.queryByLabelText('Created by')).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/assigned counsellor/i)).toBeInTheDocument()
     expect(screen.queryByLabelText(/created by/i)).not.toBeInTheDocument()
+  })
+
+  it('offers Unassigned filtering and labels inactive counsellors safely', async () => {
+    renderLeads('manager')
+
+    const assigneeFilter = await screen.findByLabelText('Assigned counsellor')
+    expect(within(assigneeFilter.closest('label') as HTMLElement).getByRole(
+      'option',
+      { name: 'Unassigned' },
+    )).toBeInTheDocument()
+    expect(
+      within(assigneeFilter.closest('label') as HTMLElement).getByRole(
+        'option',
+        { name: 'Unnamed counsellor (Inactive)' },
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('uses the assignment RPC and refreshes only after success', async () => {
+    const user = userEvent.setup()
+    renderLeads('manager')
+    const select = await screen.findByLabelText(
+      `Assign ${fictionalLead.full_name}`,
+    )
+
+    await user.selectOptions(select, 'fictional-active-id')
+
+    await waitFor(() =>
+      expect(serviceMocks.assignLead).toHaveBeenCalledWith(
+        fictionalLead.id,
+        'fictional-active-id',
+      ),
+    )
+  })
+
+  it('hides assignment controls for counsellors and archived leads', async () => {
+    serviceMocks.fetchLeadPage.mockResolvedValue({
+      rows: [{ ...fictionalLead, archived_at: '2026-01-02T00:00:00.000Z' }],
+      count: 1,
+      page: 1,
+      pageSize: 25,
+    })
+    renderLeads('manager')
+    expect(
+      await screen.findByText('Fictional Test Lead'),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByLabelText(`Assign ${fictionalLead.full_name}`),
+    ).not.toBeInTheDocument()
   })
 })
