@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,6 +17,8 @@ const serviceMocks = vi.hoisted(() => ({
   createLeadNote: vi.fn(),
   fetchLeadDetail: vi.fn(),
   updateFollowUp: vi.fn(),
+  assignLead: vi.fn(),
+  fetchLeadLookups: vi.fn(),
 }))
 
 vi.mock('./leadService', async (importOriginal) => {
@@ -28,6 +30,8 @@ vi.mock('./leadService', async (importOriginal) => {
     createLeadNote: serviceMocks.createLeadNote,
     fetchLeadDetail: serviceMocks.fetchLeadDetail,
     updateFollowUp: serviceMocks.updateFollowUp,
+    assignLead: serviceMocks.assignLead,
+    fetchLeadLookups: serviceMocks.fetchLeadLookups,
   }
 })
 
@@ -77,21 +81,21 @@ const note: LeadNote = {
   body: 'Fictional note',
   created_at: '2026-11-16T10:00:00.000Z',
   created_by: 'fictional-counsellor-id',
-  id: 'fictional-note-id',
+  id: 'aaa-fictional-note-id',
   lead_id: lead.id,
 }
 
 const activity: Activity = {
   created_at: '2026-11-16T10:00:00.000Z',
   created_by: 'fictional-counsellor-id',
-  id: 'fictional-activity-id',
+  id: 'zzz-fictional-activity-id',
   lead_id: lead.id,
   occurred_at: '2026-11-16T10:00:00.000Z',
   summary: 'Fictional activity',
 }
 
 const statusHistory: LeadStatusHistory = {
-  changed_at: '2026-11-16T10:00:00.000Z',
+  changed_at: '2026-11-17T10:00:00.000Z',
   changed_by: 'fictional-counsellor-id',
   id: 'fictional-stage-id',
   lead_id: lead.id,
@@ -108,6 +112,7 @@ function detail(overrides: { archived?: boolean } = {}) {
     notes: [note],
     activities: [activity],
     statusHistory: [statusHistory],
+    assignmentHistory: [],
   }
 }
 
@@ -136,19 +141,42 @@ describe('LeadDetailPage', () => {
     serviceMocks.createLeadNote.mockResolvedValue(note)
     serviceMocks.updateFollowUp.mockReset()
     serviceMocks.updateFollowUp.mockResolvedValue(followUp)
+    serviceMocks.assignLead.mockReset()
+    serviceMocks.assignLead.mockResolvedValue(undefined)
+    serviceMocks.fetchLeadLookups.mockReset()
+    serviceMocks.fetchLeadLookups.mockResolvedValue({
+      courses: [],
+      sources: [],
+      counsellors: [
+        {
+          id: 'fictional-active-id',
+          display_name: 'Fictional Active',
+          is_active: true,
+          role: 'counsellor',
+        },
+      ],
+    })
   })
 
-  it('labels notes and activities and renders stage history as read-only stage changes', async () => {
+  it('labels timeline entries and sorts newest first with descending ID ties', async () => {
     renderDetail()
 
     const timeline = await screen.findByRole('list', { name: 'Lead timeline' })
     const entries = within(timeline).getAllByRole('listitem')
     expect(entries).toHaveLength(4)
     expect(entries.map((entry) => entry.textContent)).toEqual([
-      expect.stringContaining('Follow-up'),
+      expect.stringContaining('Stage change'),
       expect.stringContaining('Activity'),
       expect.stringContaining('Note'),
-      expect.stringContaining('Stage change'),
+      expect.stringContaining('Follow-up'),
+    ])
+    expect(
+      entries.map((entry) => entry.querySelector('time')?.dateTime),
+    ).toEqual([
+      '2026-11-17T10:00:00.000Z',
+      '2026-11-16T10:00:00.000Z',
+      '2026-11-16T10:00:00.000Z',
+      '2026-11-15T10:00:00.000Z',
     ])
     expect(timeline).toHaveTextContent('New → Contacted')
     expect(within(timeline).getByText('Fictional note')).toBeInTheDocument()
@@ -230,5 +258,29 @@ describe('LeadDetailPage', () => {
     renderDetail('admin')
     expect(await screen.findByRole('button', { name: 'Add note' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument()
+  })
+
+  it('assigns from detail only for active counsellors and manager/admin roles', async () => {
+    const user = userEvent.setup()
+    renderDetail('manager')
+    const select = await screen.findByLabelText('Assign lead')
+    await user.selectOptions(select, 'fictional-active-id')
+
+    expect(serviceMocks.assignLead).toHaveBeenCalledWith(
+      lead.id,
+      'fictional-active-id',
+    )
+  })
+
+  it('hides the detail assignment control for counsellors and archived leads', async () => {
+    renderDetail('counsellor')
+    expect(await screen.findByText('Fictional Detail Lead')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Assign lead')).not.toBeInTheDocument()
+
+    cleanup()
+    serviceMocks.fetchLeadDetail.mockResolvedValue(detail({ archived: true }))
+    renderDetail('manager')
+    expect(await screen.findByText('Archived')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Assign lead')).not.toBeInTheDocument()
   })
 })

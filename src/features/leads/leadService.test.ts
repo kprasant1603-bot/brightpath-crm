@@ -3,6 +3,7 @@ import {
   checkLeadDuplicate,
   fetchLeadPage,
   LeadServiceError,
+  profileLabel,
 } from './leadService'
 
 const queryMocks = vi.hoisted(() => ({
@@ -16,6 +17,7 @@ const queryMocks = vi.hoisted(() => ({
   range: vi.fn(),
   limit: vi.fn(),
   maybeSingle: vi.fn(),
+  in: vi.fn(),
 }))
 
 vi.mock('../../lib/supabase', () => ({
@@ -36,6 +38,9 @@ describe('fetchLeadPage', () => {
       queryMocks.or,
       queryMocks.eq,
       queryMocks.range,
+      queryMocks.limit,
+      queryMocks.maybeSingle,
+      queryMocks.in,
     ]) {
       mock.mockReset()
     }
@@ -49,6 +54,7 @@ describe('fetchLeadPage', () => {
       range: queryMocks.range,
       limit: queryMocks.limit,
       maybeSingle: queryMocks.maybeSingle,
+      in: queryMocks.in,
     }
     queryMocks.from.mockReturnValue(query)
     queryMocks.select.mockReturnValue(query)
@@ -80,7 +86,7 @@ describe('fetchLeadPage', () => {
 
     it('loads the latest 50 rows per type with stable time-and-id ordering', async () => {
       const { fetchLeadDetail } = await import('./leadService')
-      await fetchLeadDetail('fictional-lead-id')
+      await fetchLeadDetail('fictional-lead-id', 'counsellor')
 
       expect(queryMocks.from.mock.calls.map(([table]) => table)).toEqual([
         'leads',
@@ -126,7 +132,10 @@ describe('fetchLeadPage', () => {
       stage: 'contacted',
       sourceId: 'fictional-source-id',
       courseId: 'fictional-course-id',
-      assignedTo: 'fictional-counsellor-id',
+      assigneeFilter: {
+        type: 'profile',
+        profileId: 'fictional-counsellor-id',
+      },
     })
 
     expect(queryMocks.range).toHaveBeenCalledWith(100, 199)
@@ -144,6 +153,33 @@ describe('fetchLeadPage', () => {
     await fetchLeadPage({ page: 1, includeArchived: true })
 
     expect(queryMocks.is).not.toHaveBeenCalled()
+  })
+
+  it('uses typed assignee filter state without a UUID magic string', async () => {
+    await fetchLeadPage({
+      page: 1,
+      assigneeFilter: { type: 'unassigned' },
+    })
+    expect(queryMocks.is).toHaveBeenCalledWith('assigned_to', null)
+
+    await fetchLeadPage({
+      page: 1,
+      assigneeFilter: {
+        type: 'profile',
+        profileId: 'fictional-counsellor-id',
+      },
+    })
+    expect(queryMocks.eq).toHaveBeenCalledWith(
+      'assigned_to',
+      'fictional-counsellor-id',
+    )
+  })
+
+  it('uses a safe non-raw-ID profile fallback', () => {
+    expect(profileLabel(null)).toBe('Unnamed counsellor')
+    expect(profileLabel('  Fictional Counsellor  ')).toBe(
+      'Fictional Counsellor',
+    )
   })
 
   it('normalizes duplicate-check inputs and distinguishes rate limits', async () => {
