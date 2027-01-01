@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from './AuthProvider'
 import { useAuth } from './authContext'
+import { clearSessionQuote } from './sessionQuote'
 
 const mocks = vi.hoisted(() => ({
   authCallback: null as
@@ -96,13 +97,16 @@ vi.mock('../../lib/supabase', () => ({
 }))
 
 function StateProbe() {
-  const { state } = useAuth()
+  const { state, sessionQuote } = useAuth()
 
   return (
-    <output>
-      {state.status}
-      {state.status === 'ready' ? `:${state.profile.role}` : ''}
-    </output>
+    <>
+      <output>
+        {state.status}
+        {state.status === 'ready' ? `:${state.profile.role}` : ''}
+      </output>
+      {sessionQuote && <blockquote>{sessionQuote.text}</blockquote>}
+    </>
   )
 }
 
@@ -122,6 +126,9 @@ function sendSession() {
 
 describe('AuthProvider', () => {
   beforeEach(() => {
+    window.sessionStorage.clear()
+    window.localStorage.clear()
+    clearSessionQuote()
     mocks.authCallback = null
     mocks.restoreSessionOnSubscribe = false
     mocks.persistedSession = null
@@ -158,6 +165,25 @@ describe('AuthProvider', () => {
     sendSession()
 
     expect(await screen.findByText('ready:manager')).toBeInTheDocument()
+  })
+
+  it('rotates the quote on sign-in and keeps it through sign-out navigation state', async () => {
+    renderProvider()
+    sendSession()
+    expect(
+      await screen.findByText('Progress often begins with one patient question.'),
+    ).toBeInTheDocument()
+
+    act(() => {
+      mocks.authCallback?.('SIGNED_OUT', null)
+    })
+    act(() => {
+      mocks.authCallback?.('SIGNED_IN', { user: { id: 'fictional-user-id' } })
+    })
+
+    expect(
+      await screen.findByText('Being heard can make the next step feel possible.'),
+    ).toBeInTheDocument()
   })
 
   it.each([
@@ -220,12 +246,14 @@ describe('AuthProvider', () => {
     sendSession()
 
     expect(await screen.findByText('ready:manager')).toBeInTheDocument()
+    const originalQuote = screen.getByRole('blockquote').textContent
     firstLoad.unmount()
 
     mocks.restoreSessionOnSubscribe = true
     renderProvider()
 
     expect(await screen.findByText('ready:manager')).toBeInTheDocument()
+    expect(screen.getByRole('blockquote')).toHaveTextContent(originalQuote ?? '')
   })
 
   it('denies access to inactive, missing, errored, and unsupported profiles', async () => {

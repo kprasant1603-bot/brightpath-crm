@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { User } from '@supabase/supabase-js'
 import type { Database } from '../../types/database.types'
+import type { SessionQuote } from './sessionQuote'
 
 type Profile = Pick<
   Database['public']['Tables']['profiles']['Row'],
@@ -21,6 +22,7 @@ export type AuthState =
 
 export type AuthContextValue = {
   state: AuthState
+  sessionQuote: SessionQuote | null
   signIn: (email: string, password: string) => Promise<boolean>
   signOut: () => Promise<boolean>
 }
