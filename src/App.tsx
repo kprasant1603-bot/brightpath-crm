@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react'
 import {
+  Link,
   Navigate,
   NavLink,
   Outlet,
@@ -11,6 +12,8 @@ import './App.css'
 import { AuthGate } from './features/auth/AuthGate'
 import { AuthProvider } from './features/auth/AuthProvider'
 import { useAuth } from './features/auth/authContext'
+import type { SessionQuote } from './features/auth/sessionQuote'
+import { DashboardPage } from './features/dashboard/DashboardPage'
 
 const LeadsPage = lazy(() =>
   import('./features/leads/LeadsPage').then((module) => ({
@@ -68,9 +71,7 @@ type IconName =
   | 'calendar'
   | 'chart'
   | 'settings'
-  | 'arrow'
   | 'spark'
-  | 'clock'
 
 type PageDetails = {
   eyebrow: string
@@ -98,10 +99,9 @@ const pageDetails = {
       'A clear place for the check-ins and next steps that keep every enquiry moving.',
   },
   reports: {
-    eyebrow: 'A CLEARER PICTURE',
+    eyebrow: 'PLANNED FOR A LATER PHASE',
     title: 'Understand what is moving forward.',
-    description:
-      'Meaningful team insights will take shape here once your workspace is connected.',
+    description: 'Reporting is planned for a later feature. No report numbers are shown yet.',
   },
   settings: {
     eyebrow: 'YOUR WORKSPACE',
@@ -147,17 +147,10 @@ const iconPaths = {
       <path d="m19.4 15 .1.1a1.7 1.7 0 0 1-2.4 2.4l-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2a1.7 1.7 0 0 1-3.4 0v-.2a1.7 1.7 0 0 0-2.9-1.2l-.1.1a1.7 1.7 0 1 1-2.4-2.4l.1-.1a1.7 1.7 0 0 0-1.2-2.9H4a1.7 1.7 0 0 1 0-3.4h.2a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a1.7 1.7 0 1 1 2.4-2.4l.1.1a1.7 1.7 0 0 0 2.9-1.2V2a1.7 1.7 0 0 1 3.4 0v.2a1.7 1.7 0 0 0 2.9 1.2l.1-.1a1.7 1.7 0 1 1 2.4 2.4l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.2a1.7 1.7 0 0 1 0 3.4h-.2a1.7 1.7 0 0 0-1.2 2.9Z" />
     </>
   ),
-  arrow: <path d="M5 12h14m-6-6 6 6-6 6" />,
   spark: (
     <>
       <path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-2-5.8L4 11l6-2.2L12 3Z" />
       <path d="m19 14 .9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9L19 14Z" />
-    </>
-  ),
-  clock: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
     </>
   ),
 } satisfies Record<IconName, ReactNode>
@@ -281,94 +274,52 @@ function MobileNavigation() {
   )
 }
 
-function JourneyCard() {
+function JourneyCard({ quote }: { quote: SessionQuote | null }) {
   return (
     <section className="journey-card" aria-labelledby="journey-title">
       <div className="journey-card__copy">
-        <span className="section-kicker">A MORE HUMAN KIND OF CRM</span>
+        <span className="journey-card__eyebrow">YOUR DAILY WORKSPACE</span>
         <h2 id="journey-title">
-          Keep the person
+          Make room for
           <br />
-          <em>in every process.</em>
+          <em>the next step.</em>
         </h2>
         <p>
-          From the first hello to the next big step, give every conversation
-          the care and clarity it deserves.
+          Keep today’s priorities close and move each enquiry forward with care.
         </p>
-        <span className="journey-card__note">
-          Your workspace is being prepared
-          <Icon name="arrow" />
-        </span>
+        {quote && (
+          <blockquote className="journey-card__quote">
+            <p>“{quote.text}”</p>
+            <cite>{quote.attribution}</cite>
+          </blockquote>
+        )}
       </div>
 
-      <div className="journey-art" aria-hidden="true">
-        <div className="journey-art__orbit journey-art__orbit--outer" />
-        <div className="journey-art__orbit journey-art__orbit--inner" />
-        <div className="journey-art__sun" />
-        <div className="journey-art__line journey-art__line--one" />
-        <div className="journey-art__line journey-art__line--two" />
-        <div className="journey-art__node journey-art__node--one">
-          <span>01</span>
+      <aside className="today-focus" aria-labelledby="today-focus-title">
+        <div className="today-focus__heading">
+          <div>
+            <span className="section-kicker">A CLEAR START</span>
+            <h3 id="today-focus-title">Today’s Focus</h3>
+          </div>
+          <span className="today-focus__marker" aria-hidden="true">02</span>
         </div>
-        <div className="journey-art__node journey-art__node--two">
-          <span>02</span>
+        <div className="today-focus__priority">
+          <span className="today-focus__number">01</span>
+          <div>
+            <strong>Review pending follow-ups</strong>
+            <span>See what needs your attention next</span>
+          </div>
+          <Link aria-label="Review follow-ups" to="/follow-ups">→</Link>
         </div>
-        <div className="journey-art__node journey-art__node--three">
-          <span>03</span>
+        <div className="today-focus__priority">
+          <span className="today-focus__number">02</span>
+          <div>
+            <strong>Review active enquiries</strong>
+            <span>Pick up where each conversation left off</span>
+          </div>
+          <Link aria-label="Open leads" to="/leads">→</Link>
         </div>
-        <span className="journey-art__caption journey-art__caption--top">
-          A FIRST CONVERSATION
-        </span>
-        <span className="journey-art__caption journey-art__caption--bottom">
-          A FUTURE TAKING SHAPE
-        </span>
-      </div>
-      <span className="journey-card__index" aria-hidden="true">
-        BP — 01
-      </span>
-    </section>
-  )
-}
-
-type SetupStep = {
-  number: string
-  label: string
-  icon: IconName
-}
-
-function SetupCard() {
-  const steps: SetupStep[] = [
-    { number: '01', label: 'Connect your workspace', icon: 'grid' },
-    { number: '02', label: 'Set up your team', icon: 'users' },
-    { number: '03', label: 'Welcome your first enquiry', icon: 'arrow' },
-  ]
-
-  return (
-    <section className="setup-card" aria-labelledby="setup-title">
-      <div className="setup-card__heading">
-        <div>
-          <span className="section-kicker">A FEW THOUGHTFUL STEPS</span>
-          <h2 id="setup-title">Getting started</h2>
-        </div>
-        <span className="setup-card__counter">
-          01 <i>/</i> 03
-        </span>
-      </div>
-      <ol className="setup-list">
-        {steps.map((step, index) => (
-          <li className="setup-step" key={step.number}>
-            <span className="setup-step__number">{step.number}</span>
-            <span className="setup-step__label">{step.label}</span>
-            <Icon
-              className={`setup-step__icon${index === 0 ? ' setup-step__icon--current' : ''}`}
-              name={step.icon}
-            />
-          </li>
-        ))}
-      </ol>
-      <p className="setup-card__footnote">
-        Setup actions will be available as each feature is connected.
-      </p>
+      </aside>
     </section>
   )
 }
@@ -378,7 +329,7 @@ type FeaturePageId = Exclude<PageId, 'overview'>
 const featureNames = {
   leads: 'Your lead list will live here.',
   followups: 'Your follow-up schedule will live here.',
-  reports: 'Your team insights will live here.',
+  reports: 'Reports are planned for a later feature.',
   settings: 'Your workspace preferences will live here.',
 } satisfies Record<FeaturePageId, string>
 
@@ -387,6 +338,16 @@ function EmptyFeature({ page }: { page: FeaturePageId }) {
 
   if (!navigationItem) {
     throw new Error(`Missing navigation entry for page "${page}".`)
+  }
+
+  if (page === 'reports') {
+    return (
+      <section className="feature-empty" aria-labelledby="feature-empty-title">
+        <span className="section-kicker">PLANNED FOR A LATER PHASE</span>
+        <h2 id="feature-empty-title">Reports are a later feature.</h2>
+        <p>No reporting numbers are shown here yet.</p>
+      </section>
+    )
   }
 
   return (
@@ -408,34 +369,11 @@ function EmptyFeature({ page }: { page: FeaturePageId }) {
   )
 }
 
-function OverviewPage() {
+function OverviewPage({ quote }: { quote: SessionQuote | null }) {
   return (
     <>
-      <JourneyCard />
-      <div className="overview-lower">
-        <SetupCard />
-        <section className="activity-card" aria-labelledby="activity-title">
-          <div className="activity-card__heading">
-            <div>
-              <span className="section-kicker">A LIVING TIMELINE</span>
-              <h2 id="activity-title">Recent activity</h2>
-            </div>
-            <Icon name="clock" />
-          </div>
-          <div className="activity-empty">
-            <span className="activity-empty__rule" />
-            <p>
-              The meaningful moments will show up here once your workspace is
-              connected.
-            </p>
-            <span>NO ACTIVITY TO SHOW YET</span>
-          </div>
-        </section>
-      </div>
-      <footer className="page-footer">
-        <span>BRIGHTPATH CRM</span>
-        <span>A clearer path, together.</span>
-      </footer>
+      <JourneyCard quote={quote} />
+      <DashboardPage />
     </>
   )
 }
@@ -449,7 +387,7 @@ const pageByPath: Record<string, PageId> = {
 }
 
 function PageView({ pageId }: { pageId: PageId }) {
-  const { state } = useAuth()
+  const { state, sessionQuote } = useAuth()
   const page = pageDetails[pageId]
 
   return (
@@ -457,11 +395,18 @@ function PageView({ pageId }: { pageId: PageId }) {
       <section className="page-intro">
         <span className="section-kicker">{page.eyebrow}</span>
         <h1>{page.title}</h1>
+        {pageId === 'overview' && state.status === 'ready' && (
+          <p className="dashboard-scope">
+            {state.profile.role === 'counsellor'
+              ? 'Showing: leads you created or are assigned'
+              : 'Showing: all active leads'}
+          </p>
+        )}
         <p>{page.description}</p>
       </section>
 
       {pageId === 'overview' ? (
-        <OverviewPage />
+        <OverviewPage quote={sessionQuote} />
       ) : pageId === 'leads' ? (
         state.status === 'ready' ? (
           <Suspense

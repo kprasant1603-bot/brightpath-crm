@@ -14,6 +14,10 @@ const authMock = vi.hoisted(() => ({
     },
     user: { id: 'fictional-admin-id', email: 'phase3-admin@example.test' },
   },
+  sessionQuote: {
+    text: 'Progress often begins with one patient question.',
+    attribution: 'A mentor’s note',
+  },
   signIn: vi.fn(async () => true),
   signOut: vi.fn(async () => true),
 }))
@@ -32,6 +36,10 @@ vi.mock('./features/leads/LeadsPage', () => ({
 
 vi.mock('./features/leads/LeadDetailPage', () => ({
   LeadDetailPage: () => <h2>Fictional lead detail test view</h2>,
+}))
+
+vi.mock('./features/dashboard/DashboardPage', () => ({
+  DashboardPage: () => <section aria-label="Fictional dashboard">Dashboard</section>,
 }))
 
 function renderApp(initialPath = '/') {
@@ -55,6 +63,27 @@ describe('application routes', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('phase3-admin@example.test')).toBeInTheDocument()
     expect(screen.getByText('Admin')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Today’s Focus' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Showing: all active leads')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Fictional dashboard' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Review follow-ups' }),
+    ).toHaveAttribute('href', '/follow-ups')
+    expect(
+      screen.getByText('“Progress often begins with one patient question.”'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('A mentor’s note')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open leads' })).toHaveAttribute(
+      'href',
+      '/leads',
+    )
+    expect(
+      screen.queryByText('Your workspace is being prepared'),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Getting started')).not.toBeInTheDocument()
+    expect(screen.queryByText('Recent activity')).not.toBeInTheDocument()
 
     const mainNavigation = within(
       screen.getByRole('navigation', { name: 'Main menu' }),
@@ -114,6 +143,17 @@ describe('application routes', () => {
         screen.getByRole('navigation', { name: 'Main menu' }),
       ).getByRole('link', { name: 'Follow-ups' }),
     ).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('shows the counsellor-specific lead scope on Overview', () => {
+    authMock.state.profile.role = 'counsellor'
+    renderApp()
+
+    expect(
+      screen.getByText('Showing: leads you created or are assigned'),
+    ).toBeInTheDocument()
+
+    authMock.state.profile.role = 'admin'
   })
 
   it('renders the lead detail route and keeps Leads navigation active', async () => {
