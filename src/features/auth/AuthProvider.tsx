@@ -8,6 +8,11 @@ import {
 import type { User } from '@supabase/supabase-js'
 import { supabaseClient, supabaseConfigured } from '../../lib/supabase'
 import { AuthContext, type AuthState } from './authContext'
+import {
+  clearSessionQuote,
+  getSessionQuote,
+  type SessionQuote,
+} from './sessionQuote'
 
 function isAppRole(role: string) {
   return role === 'admin' || role === 'manager' || role === 'counsellor'
@@ -17,6 +22,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>(() =>
     supabaseConfigured ? { status: 'loading' } : { status: 'configuration-error' },
   )
+  const [sessionQuote, setSessionQuote] = useState<SessionQuote | null>(null)
 
   useEffect(() => {
     if (!supabaseClient) {
@@ -79,14 +85,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const {
       data: { subscription },
-    } = client.auth.onAuthStateChange((_event, session) => {
+    } =     client.auth.onAuthStateChange((event, session) => {
       const version = ++sessionVersion
 
       if (!session) {
+        clearSessionQuote()
+        setSessionQuote(null)
         setState({ status: 'signed-out' })
         return
       }
 
+      setSessionQuote(
+        getSessionQuote(event === 'SIGNED_IN'),
+      )
       setState({ status: 'loading' })
       const lookup = setTimeout(() => {
         pendingLookups.delete(lookup)
@@ -128,7 +139,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return !error
   }, [])
 
-  const value = useMemo(() => ({ state, signIn, signOut }), [state, signIn, signOut])
+  const value = useMemo(
+    () => ({ state, sessionQuote, signIn, signOut }),
+    [state, sessionQuote, signIn, signOut],
+  )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
